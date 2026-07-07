@@ -35,6 +35,46 @@ chmod +x ~/.local/bin/iphone2prores
 
 (garanta que `~/.local/bin` está no seu `PATH`)
 
+## Windows
+
+O script é bash, então no Windows ele precisa rodar dentro de um ambiente
+com bash + ffmpeg. Não é preciso reescrever nada — só escolher uma das opções
+abaixo (a 1 é a mais robusta).
+
+### Opção 1 — WSL (recomendado)
+
+1. No PowerShell **como administrador**: `wsl --install` (pede reinício na
+   primeira vez)
+2. Dentro do Ubuntu/WSL, instale o ffmpeg:
+   ```bash
+   sudo apt update && sudo apt install -y ffmpeg
+   ```
+3. Copie o script para dentro do WSL (ou rode direto de onde ele já estiver —
+   seus arquivos do Windows ficam acessíveis em `/mnt/c/Users/SeuUsuario/...`,
+   então dá pra apontar direto pra pasta de vídeos sincronizada do iPhone):
+   ```bash
+   chmod +x iphone2prores
+   ./iphone2prores /mnt/c/Users/SeuUsuario/Videos/iPhone
+   ```
+
+### Opção 2 — Git Bash
+
+1. Instale o [Git for Windows](https://git-scm.com/download/win) (já traz o
+   Git Bash)
+2. Instale o ffmpeg:
+   ```powershell
+   winget install Gyan.FFmpeg
+   ```
+   (ou baixe manualmente em https://www.gyan.dev/ffmpeg/builds/ e adicione a
+   pasta `bin` ao PATH do Windows)
+3. Abra o Git Bash na pasta do script e rode:
+   ```bash
+   bash iphone2prores video.mov
+   ```
+
+> Não testei essas duas rotas numa máquina Windows real — segui a forma
+> padrão de rodar bash + ffmpeg lá. Se algo não bater, abra uma issue.
+
 ## Uso
 
 ```bash
