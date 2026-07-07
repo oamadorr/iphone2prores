@@ -1,0 +1,98 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+PROFILE_NAME="hq"          # proxy|lt|standard|hq|4444|4444xq (hq = ProRes 422 HQ, padrão de edição)
+PIXEL_FORMAT="yuv422p10le"
+AUDIO_CODEC="pcm_s24le"
+
+usage() {
+  cat <<EOF
+Uso: $(basename "$0") <arquivo.mov|pasta> [pasta_saida] [profile]
+
+Converte vídeo(s) do iPhone (HEVC/H.264) para Apple ProRes 422 HQ,
+o formato de edição nativo do DaVinci Resolve. Nenhuma informação
+do vídeo original é descartada além da que já foi perdida na
+compressão original do iPhone.
+
+Argumentos:
+  arquivo.mov|pasta   Um clipe único ou uma pasta com vários clipes
+  pasta_saida         (opcional) padrão: ./ProRes ao lado do arquivo/pasta
+  profile             (opcional) proxy|lt|standard|hq|4444|4444xq (padrão: hq)
+
+Exemplos:
+  $(basename "$0") IMG_1234.MOV
+  $(basename "$0") ~/Movies/iPhone ~/Movies/ProRes
+  $(basename "$0") ~/Movies/iPhone ~/Movies/ProRes standard
+
+Observações:
+  - Vídeos em Dolby Vision (HDR) do iPhone perdem o metadado dinâmico
+    (RPU) na conversão, restando a camada base HLG/bt2020 — o Resolve
+    não usa RPU de qualquer forma, então isso não afeta o grading.
+  - ProRes 422 HQ gera arquivos bem maiores que o original (é normal
+    e esperado: é um codec intra-frame, feito para editar, não entregar).
+EOF
+  exit 1
+}
+
+[ $# -ge 1 ] || usage
+
+command -v ffmpeg >/dev/null 2>&1 || { echo "ffmpeg não encontrado. Instale com: brew install ffmpeg" >&2; exit 1; }
+command -v ffprobe >/dev/null 2>&1 || { echo "ffprobe não encontrado (vem junto do ffmpeg)." >&2; exit 1; }
+
+INPUT="$1"
+OUTDIR="${2:-}"
+PROFILE_NAME="${3:-$PROFILE_NAME}"
+
+convert_file() {
+  local in="$1" outdir="$2" base out
+  base="$(basename "${in%.*}")"
+  out="${outdir}/${base}_ProRes.mov"
+
+  if [ -f "$out" ]; then
+    echo "→ já existe, pulando: $out"
+    return
+  fi
+
+  # Detecta a cor original (bt709 padrão, ou bt2020/HLG em clipes HDR) para taguear o mesmo espaço no ProRes
+  local primaries trc space color_args=()
+  primaries=$(ffprobe -v error -select_streams v:0 -show_entries stream=color_primaries -of csv=p=0 "$in" 2>/dev/null || true)
+  trc=$(ffprobe -v error -select_streams v:0 -show_entries stream=color_transfer -of csv=p=0 "$in" 2>/dev/null || true)
+  space=$(ffprobe -v error -select_streams v:0 -show_entries stream=color_space -of csv=p=0 "$in" 2>/dev/null || true)
+  [ -n "$primaries" ] && [ "$primaries" != "unknown" ] && color_args+=(-color_primaries "$primaries")
+  [ -n "$trc" ] && [ "$trc" != "unknown" ] && color_args+=(-color_trc "$trc")
+  [ -n "$space" ] && [ "$space" != "unknown" ] && color_args+=(-colorspace "$space")
+
+  echo "→ convertendo: $in  [profile=$PROFILE_NAME cor=${primaries:-?}/${trc:-?}/${space:-?}]"
+
+  ffmpeg -hide_banner -loglevel warning -stats \
+    -i "$in" \
+    -map 0 \
+    -c:v prores_ks -profile:v "$PROFILE_NAME" -pix_fmt "$PIXEL_FORMAT" -vendor apl0 \
+    "${color_args[@]}" \
+    -c:a "$AUDIO_CODEC" \
+    -c:d copy -c:s copy \
+    -map_metadata 0 \
+    "$out"
+
+  echo "   OK -> $out"
+}
+
+if [ -d "$INPUT" ]; then
+  OUTDIR="${OUTDIR:-${INPUT%/}/ProRes}"
+  mkdir -p "$OUTDIR"
+  shopt -s nullglob nocaseglob
+  files=("$INPUT"/*.mov "$INPUT"/*.mp4)
+  shopt -u nocaseglob nullglob
+  [ ${#files[@]} -gt 0 ] || { echo "Nenhum .mov/.mp4 encontrado em $INPUT" >&2; exit 1; }
+  echo "Encontrados ${#files[@]} arquivo(s). Saída: $OUTDIR"
+  for f in "${files[@]}"; do
+    convert_file "$f" "$OUTDIR"
+  done
+else
+  [ -f "$INPUT" ] || { echo "Arquivo não encontrado: $INPUT" >&2; exit 1; }
+  OUTDIR="${OUTDIR:-$(dirname "$INPUT")/ProRes}"
+  mkdir -p "$OUTDIR"
+  convert_file "$INPUT" "$OUTDIR"
+fi
+
+echo "Concluído."
